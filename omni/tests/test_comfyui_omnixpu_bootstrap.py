@@ -8,6 +8,8 @@ import sys
 import types
 from pathlib import Path
 
+import pytest
+
 _PLUGIN = Path(__file__).parents[1] / "ComfyUI-OmniXPU"
 
 
@@ -24,6 +26,8 @@ def _load_module(name: str, path: Path, *, package_path: Path | None = None):
 
 
 def _load_registry(monkeypatch):
+    # Ownership checks do not execute tensor/debug operations or need Torch.
+    monkeypatch.setitem(sys.modules, "torch", types.ModuleType("torch"))
     package_name = "omnixpu_bootstrap_test"
     package = types.ModuleType(package_name)
     package.__path__ = [str(_PLUGIN)]
@@ -98,15 +102,18 @@ def test_legacy_global_fixes_default_to_disabled(monkeypatch):
         "OMNIXPU_ROTARY",
         "OMNIXPU_NORM",
         "OMNIXPU_H3_RMS_MODULATION",
+        "OMNIXPU_H3_TE_INT8_CR",
         "OMNIXPU_FP8_GEMM",
         "OMNIXPU_INT8_FFN",
         "OMNIXPU_DYNAMIC_VRAM_BOUNDARY_TRIM",
+        "OMNIXPU_XPU_RAM_STAGING",
         "OMNIXPU_LORA_MEMORY",
         "OMNIXPU_QWEN_IMAGE21_CACHE",
+        "OMNIXPU_QWEN_IMAGE21_QKV",
         "OMNIXPU_SEEDVR_ADA_RESHAPE",
         "OMNIXPU_SEEDVR_CAPACITY",
-        "OMNIXPU_SEEDVR_CAT_PAD",
         "OMNIXPU_LARGE_VIDEO_PREPROCESS",
+        "OMNIXPU_QWEN35_GDN_PREFILL_FP32_FIX",
         "OMNIXPU_INTERPOLATE_FIX",
         "OMNIXPU_MEDIAN_FIX",
     ):
@@ -117,21 +124,70 @@ def test_legacy_global_fixes_default_to_disabled(monkeypatch):
     assert config.rotary
     assert config.norm
     assert config.h3_rms_modulation
+    assert not config.h3_te_int8_cr
     assert config.fp8_gemm
     assert config.int8_ffn
     assert config.dynamic_vram_boundary_trim
+    assert config.xpu_ram_staging
     assert config.lora_memory
     assert config.qwen_image21_cache
+    assert not config.qwen_image21_qkv
+    assert config.writable_weights
     assert config.seedvr_ada_reshape
     assert config.seedvr_capacity
-    assert config.seedvr_cat_pad
     assert config.large_video_preprocess
+    assert config.qwen35_gdn_prefill_fp32_fix
     assert not config.interpolate_fix
     assert not config.median_fix
     assert not config.aimdo_memory_compiler
     assert not hasattr(config, "rope")
     assert not hasattr(config, "int8")
     assert not hasattr(config, "fp8_neg_zero_fix")
+
+
+@pytest.mark.parametrize("master,norm,fix,enabled", [
+    ("1", "0", None, {"qwen35_gdn_precision"}),
+    ("1", "1", "0", {"norm_adapter"}),
+    ("0", "1", "1", set()),
+])
+def test_gdn_precision_fix_is_independent_of_norm(
+    monkeypatch, master, norm, fix, enabled
+):
+    monkeypatch.setenv("OMNIXPU_ENABLE", master)
+    monkeypatch.setenv("OMNIXPU_NORM", norm)
+    if fix is None:
+        monkeypatch.delenv("OMNIXPU_QWEN35_GDN_PREFILL_FP32_FIX", raising=False)
+    else:
+        monkeypatch.setenv("OMNIXPU_QWEN35_GDN_PREFILL_FP32_FIX", fix)
+    cfg = _load_module("omnixpu_bootstrap_config", _PLUGIN / "config.py").config
+    patches = _load_registry(monkeypatch)
+    monkeypatch.setattr(patches, "COMPONENTS", tuple(
+        c for c in patches.COMPONENTS
+        if c.name in {"norm_adapter", "qwen35_gdn_precision"}
+    ))
+    loaded = []
+
+    def load_component(plugin_dir, pkg_name, component):
+        loaded.append(component.name)
+        return lambda: (True, None)
+
+    monkeypatch.setattr(patches, "_load_component", load_component)
+    patches.apply_all_patches(cfg)
+    assert set(loaded) == enabled
+    assert {r["name"] for r in patches.get_status() if r["status"] == "applied"} == enabled
+
+
+@pytest.mark.parametrize("master,switch,expected", [
+    ("1", None, False), ("1", "1", True), ("1", "0", False), ("0", "1", False),
+])
+def test_h3_te_int8_switch(monkeypatch, master, switch, expected):
+    monkeypatch.setenv("OMNIXPU_ENABLE", master)
+    if switch is None:
+        monkeypatch.delenv("OMNIXPU_H3_TE_INT8_CR", raising=False)
+    else:
+        monkeypatch.setenv("OMNIXPU_H3_TE_INT8_CR", switch)
+    cfg = _load_module("omnixpu_bootstrap_config", _PLUGIN / "config.py").config
+    assert cfg.h3_te_int8_cr is expected
 
 
 def test_disabled_components_are_reported_without_importing_modules(monkeypatch):
@@ -143,16 +199,20 @@ def test_disabled_components_are_reported_without_importing_modules(monkeypatch)
         rotary=False,
         norm=False,
         h3_rms_modulation=False,
+        h3_te_int8_cr=False,
         fp8_gemm=False,
         int8_ffn=False,
         dynamic_vram_boundary_trim=False,
+        xpu_ram_staging=False,
         lora_memory=False,
         qwen_image21_cache=False,
+        qwen_image21_qkv=False,
+        writable_weights=False,
         quantized_matmul=False,
         seedvr_ada_reshape=False,
         seedvr_capacity=False,
-        seedvr_cat_pad=False,
         large_video_preprocess=False,
+        qwen35_gdn_prefill_fp32_fix=False,
         interpolate_fix=False,
         median_fix=False,
     )

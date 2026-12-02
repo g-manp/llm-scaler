@@ -9,6 +9,7 @@
 // Rotary: Fused rotary position embedding
 // ============================================================================
 
+#include <array>
 #include <torch/extension.h>
 #include <pybind11/stl.h>
 
@@ -20,6 +21,13 @@
 
 namespace omni_xpu {
 namespace kitchen {
+#if defined(OMNI_XPU_ARCH_BMG)
+    torch::Tensor na3d(const torch::Tensor& q, const torch::Tensor& k, const torch::Tensor& v,
+                       int64_t time_window, int64_t spatial_window, double scale);
+    torch::Tensor na3d_windowed(const torch::Tensor& q, const torch::Tensor& k, const torch::Tensor& v,
+                                std::array<int64_t, 3> kernel_size, std::array<bool, 3> is_causal,
+                                double scale);
+#endif
     torch::Tensor gemv_awq_w4a16(
         torch::Tensor input, torch::Tensor packed, torch::Tensor scales,
         torch::Tensor zeros, std::optional<torch::Tensor> bias,
@@ -38,7 +46,8 @@ namespace kitchen {
         torch::Tensor input, std::optional<torch::Tensor> weight,
         std::optional<torch::Tensor> bias, int64_t groups, double eps,
         std::vector<int64_t> pad, bool silu, bool zero_pad,
-        std::optional<torch::Tensor> out);
+        std::optional<torch::Tensor> out, std::optional<torch::Tensor> stats);
+    torch::Tensor group_norm_stats3d(torch::Tensor input, int64_t groups, double eps);
     torch::Tensor fp16_linear(
         torch::Tensor input, torch::Tensor weight,
         std::optional<torch::Tensor> bias,
@@ -156,6 +165,11 @@ namespace int8_ops {
     std::tuple<torch::Tensor, torch::Tensor> gated_quantize_int8(
         torch::Tensor input, const std::string& input_act, int64_t group_size);
     torch::Tensor mm_int8(torch::Tensor a, torch::Tensor b);
+    torch::Tensor w4a8_linear_prequantized(
+        torch::Tensor input, torch::Tensor x_scale, torch::Tensor packed,
+        torch::Tensor relative_scale, torch::Tensor channel_scale,
+        std::optional<torch::Tensor> codebook, std::optional<torch::Tensor> bias,
+        int64_t group_size, int64_t out_dtype_code);
     std::tuple<torch::Tensor, torch::Tensor> rms_norm_convrot_quantize_int8(
         torch::Tensor input, torch::Tensor norm_weight, double eps,
         int64_t group_size);
@@ -803,6 +817,13 @@ PYBIND11_MODULE(_C, m) {
         py::arg("x_int8"), py::arg("x_scale"), py::arg("weight"),
         py::arg("weight_scale"), py::arg("bias") = py::none(),
         py::arg("out_dtype_code") = 2);
+    int8.def("w4a8_linear_prequantized", &omni_xpu::int8_ops::w4a8_linear_prequantized,
+        "Grouped packed W4A8 linear without a materialized INT8 weight.\n"
+        "Decode each weight onto the INT8 grid before integer dot products.",
+        py::arg("input"), py::arg("x_scale"), py::arg("packed"),
+        py::arg("relative_scale"), py::arg("channel_scale"),
+        py::arg("codebook") = py::none(), py::arg("bias") = py::none(),
+        py::arg("group_size") = 16, py::arg("out_dtype_code") = 2);
     int8.def(
         "int8_linear_prequantized_out",
         &omni_xpu::int8_ops::int8_linear_prequantized_out,
@@ -941,6 +962,8 @@ PYBIND11_MODULE(_C, m) {
         py::arg("q"), py::arg("k"), py::arg("v"), py::arg("lengths"), py::arg("causal")=true);
     kitchen.def("decode_step_merge", &omni_xpu::kitchen::decode_step_merge,
         py::arg("out"), py::arg("lse"), py::arg("q"), py::arg("k"), py::arg("v"), py::arg("merged"));
+    kitchen.def("decode_tree_merge", &omni_xpu::kitchen::decode_tree_merge);
+    kitchen.attr("gated_delta_ctl_ints") = 26;
     kitchen.def("int8_decode_update", &omni_xpu::kitchen::int8_decode_update);
     kitchen.def("int8_decode", &omni_xpu::kitchen::int8_decode);
     kitchen.def("deltanet_conv_deferred", &omni_xpu::kitchen::deltanet_conv_deferred);
@@ -961,6 +984,16 @@ PYBIND11_MODULE(_C, m) {
         py::arg("state"), py::arg("key_dim"), py::arg("key_heads"),
         py::arg("scale"), py::arg("z"), py::arg("norm_weight"),
         py::arg("eps"), py::arg("snapshots") = py::none());
+#if defined(OMNI_XPU_ARCH_BMG)
+    kitchen.def("na3d_windowed", &omni_xpu::kitchen::na3d_windowed,
+                "B70 BF16 neighborhood attention with per-axis windows and causality",
+                py::arg("q"), py::arg("k"), py::arg("v"), py::arg("kernel_size"),
+                py::arg("is_causal"), py::arg("scale"));
+    kitchen.def("na3d", &omni_xpu::kitchen::na3d,
+                "B70 BF16 non-causal 3D neighborhood attention",
+                py::arg("q"), py::arg("k"), py::arg("v"), py::arg("time_window"),
+                py::arg("spatial_window"), py::arg("scale"));
+#endif
     kitchen.def(
         "gemv_awq_w4a16", &omni_xpu::kitchen::gemv_awq_w4a16,
         "Native XPU AWQ W4A16 GEMV and dequantized GEMM",
@@ -976,14 +1009,16 @@ PYBIND11_MODULE(_C, m) {
         py::arg("eps") = 1e-6,
         py::arg("pad") = std::vector<int64_t>{0, 0, 0, 0, 0},
         py::arg("silu") = true, py::arg("zero_pad") = false,
-        py::arg("out") = py::none());
+        py::arg("out") = py::none(), py::arg("stats") = py::none());
+    kitchen.def("group_norm_stats3d", &omni_xpu::kitchen::group_norm_stats3d,
+        py::arg("input"), py::arg("groups")=32, py::arg("eps")=1e-6);
     kitchen.def(
         "group_norm_silu_pad3d_out",
         &omni_xpu::kitchen::group_norm_silu_pad3d,
         "Write per-frame GroupNorm, SiLU and padding to an XPU output view",
         py::arg("input"), py::arg("weight"), py::arg("bias"),
         py::arg("groups"), py::arg("eps"), py::arg("pad"),
-        py::arg("silu"), py::arg("zero_pad"), py::arg("out"));
+        py::arg("silu"), py::arg("zero_pad"), py::arg("out"), py::arg("stats")=py::none());
     kitchen.def(
         "fp16_linear", &omni_xpu::kitchen::fp16_linear,
         "FP16 XPU linear with native bias and scaled-residual epilogue",

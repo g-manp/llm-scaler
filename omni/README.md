@@ -6,8 +6,8 @@ default image is a single-XPU ComfyUI environment with target-specific
 ComfyUI integration layer.
 
 > [!IMPORTANT]
-> The current `0.2.0-b3` beta preview is available only as a source build. The
-> published ComfyUI image is `intel/llm-scaler-omni:0.2.0-b2`. This source build is
+> The current `0.2.0-b4` beta preview is available only as a source build. The
+> published ComfyUI image is `intel/llm-scaler-omni:0.2.0-b3`. This source build is
 > experimental and focused on single-XPU ComfyUI workloads, and does not replace
 > the broader b8 image. For SGLang Diffusion, Raylight, or other multi-XPU
 > scenarios, use the published
@@ -41,9 +41,9 @@ intel/llm-scaler-omni:<version>
 ```
 
 The published BMG image is
-[`intel/llm-scaler-omni:0.2.0-b2`](https://hub.docker.com/layers/intel/llm-scaler-omni/0.2.0-b2/images/sha256-cc127efc23f8d6033d00e9d759468241ef478562ba63a56bb1dd8e83bbab46e3).
+[`intel/llm-scaler-omni:0.2.0-b3`](https://hub.docker.com/layers/intel/llm-scaler-omni/0.2.0-b3/images/sha256-084744e5f69218e4fb2c8106429a951ca63e44f2f8d8677b28a1ba181c8e7b6d).
 The source-build command above produces the development tag
-`llm-scaler-omni:0.2.0-b3-comfyui-bmg`; `0.2.0-b3` has not been published.
+`llm-scaler-omni:0.2.0-b4-comfyui-bmg`; `0.2.0-b4` has not been published.
 The component pins below describe this source build. Published tags are listed
 in [Releases](../Releases.md). The development version is defined in
 `omni_xpu_kernel/omni_xpu_kernel/_version.py`.
@@ -54,7 +54,7 @@ Run the supplied acceptance script against the final image with the GPU device
 exposed:
 
 ```bash
-IMAGE=llm-scaler-omni:0.2.0-b3-comfyui-bmg
+IMAGE=llm-scaler-omni:0.2.0-b4-comfyui-bmg
 
 sudo docker run --rm \
     --device=/dev/dri \
@@ -72,7 +72,7 @@ Mount the existing ComfyUI model directory rather than copying models into the
 image:
 
 ```bash
-IMAGE=llm-scaler-omni:0.2.0-b3-comfyui-bmg
+IMAGE=llm-scaler-omni:0.2.0-b4-comfyui-bmg
 CONTAINER_NAME=comfyui
 COMFYUI_MODEL_DIR=/path/to/comfyui_models
 COMFYUI_INPUT_DIR=/path/to/comfyui_input
@@ -145,16 +145,16 @@ see [ComfyUI usage](docs/COMFYUI.md).
 
 The focused source build selects:
 
-- upstream [ComfyUI v0.42.1](https://github.com/Comfy-Org/ComfyUI/tree/v0.42.1),
-  pinned to `63be2f9b82ad0dac88a7ceaa28a9cf3154125a18`;
+- upstream [ComfyUI v0.45.0](https://github.com/Comfy-Org/ComfyUI/tree/v0.45.0),
+  pinned to `989d93d0d968e704c589ce0146bb18c77f6b50cc`;
 - `omni_xpu_kernel`, built for the selected Torch minor and XPU target;
-- official `comfy-kitchen==0.2.39` plus the matching co-installable XPU runtime provider
-  from [`comfy-kitchen-xpu` revision](https://github.com/xiangyuT/comfy-kitchen-xpu/commit/3c9c495f3c648166ec4b0c69b676904f09b53267),
+- official `comfy-kitchen==0.2.41` plus the matching co-installable XPU runtime provider
+  from [`comfy-kitchen-xpu` revision](https://github.com/xiangyuT/comfy-kitchen-xpu/commit/8e566e358f7cca15981f859b033597e362552fc6),
   including the managed GGUF and Nunchaku W4A16 routes;
-- official `comfy-aimdo==0.5.6` plus the co-installable XPU runtime provider
-  from [`comfy-aimdo-xpu` revision](https://github.com/xiangyuT/comfy-aimdo-xpu/commit/96e6503c01124ce62bc4f5215458371a650c539f),
+- official `comfy-aimdo==0.6.0` plus the co-installable XPU runtime provider
+  from [`comfy-aimdo-xpu` revision](https://github.com/xiangyuT/comfy-aimdo-xpu/commit/3bc6afbcb92e10a2d4737e79d170190ed787bf89),
   built with its Level Zero backend and native allocator hook;
-- [`ComfyUI-GGUF-XPU`](https://github.com/analytics-zoo/ComfyUI-GGUF-XPU/commit/39671fe73117ba97de7011e7e06e32599dcda06d),
+- [`ComfyUI-GGUF-XPU`](https://github.com/xiangyuT/ComfyUI-GGUF-XPU/commit/39671fe73117ba97de7011e7e06e32599dcda06d),
   with GGUF, SentencePiece, and Protobuf dependencies installed from the same
   pinned checkout's requirements;
 - [`ComfyUI-nunchaku-XPU==1.2.1+xpu.3`](https://github.com/xiangyuT/ComfyUI-nunchaku-XPU/commit/9f5604445f56154dd44e8b4acfed1aef868003c5),
@@ -163,7 +163,10 @@ The focused source build selects:
   Kitchen and the packaged `omni_xpu_kernel` XPU operators; see
   [usage and legacy-node migration](docs/SPARSE_ATTENTION.md);
 - [ComfyUI-OmniXPU](ComfyUI-OmniXPU/README.md);
-- ComfyUI v0.42.1 integrated Node Manager plus pinned VideoHelperSuite,
+- [Mono Decode XPU](https://github.com/xiangyuT/comfy-mono-decode-xpu/commit/8d6a155596418d0258adf3001e746a7a50ab45a7)
+  for Qwen3.5-9B W4A8 prompt-enhancement decode, enabled by default as a standard
+  custom node; see [usage and controls](docs/COMFYUI.md#prompt-enhancement-decode);
+- ComfyUI v0.45.0 integrated Node Manager plus pinned VideoHelperSuite,
   Easy-Use, KJNodes, CacheDiT, and ControlNet auxiliary nodes;
 - an exact installed Python dependency snapshot at
   `/llm/manifests/comfyui-python-freeze.txt`.

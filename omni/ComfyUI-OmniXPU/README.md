@@ -18,10 +18,11 @@ No workflow or model-pipeline replacement is required.
 |---|---|
 | Kitchen XPU backend | INT8/QTensor operations, FP8 QDQ and stochastic rounding, SVDQuant, AdaLN, four RoPE APIs, and ConvRot |
 | ComfyUI adapter | Attention routing, LayerNorm/RMSNorm class integration, the remaining FP8 model/factory bridge, and fused Lumina/Z-Image INT8 FFN wiring |
-| Memory adapter | Cached whole-LoRA model budgets plus optional DynamicVRAM per-layer XPU staging measurements |
+| Memory adapter | Cached whole-LoRA model budgets, optional DynamicVRAM per-layer XPU staging measurements, and DynamicVRAM host RAM weight staging on discrete XPU |
 | Qwen Image 2.1 cache | XPU slot selection, patch-safe prefix reuse, and pinned host cache data |
-| SeedVR2 capacity | Guarded Ada broadcast plus byte-bounded RMSNorm, SwiGLU, and window-attention materialization |
-| SeedVR2 native adapters | Validated BMG FP16 GroupNorm and causal-prefix cat-pad routing |
+| Qwen Image 2.1 QKV | Opt-in sharing of ConvRot and INT8 activation quantization across the three attention projections |
+| SeedVR2 capacity | Byte-bounded window-attention materialization; ComfyUI owns MLP chunking and the causal-prefix VAE padding |
+| SeedVR2 native adapters | Validated BMG FP16 GroupNorm routing |
 | Large-video preprocessing | Source-guarded, bounded CPU materialization for PIL Lanczos resize, SeedVR input padding, and XPU VAE input staging |
 | Legacy fix | Global `F.interpolate` and `torch.median`/`torch.nanmedian` workarounds; disabled by default |
 
@@ -31,7 +32,9 @@ override Kitchen's constraints and fallback policy.
 
 ComfyUI's quantized-format eligibility recognizes `int8_tensorwise` when the
 active Kitchen XPU backend provides its native INT8 and ConvRot operations.
-Model requests for full-precision matrix multiplication still apply. Other
+It also recognizes `asym_w4a8_int8` when Kitchen selects its XPU W4A8 backend
+and the companion exports packed W4A8 decode. Model requests for full-precision
+matrix multiplication still apply. Other
 quantized formats retain ComfyUI's own eligibility decisions.
 
 ## Install
@@ -148,8 +151,8 @@ offloading remain available. This limitation does not disable OmniXPU's
 
 ## Components and switches
 
-Adapters are enabled by default and always retain the original ComfyUI route
-for unsupported inputs:
+Adapter switches are controlled by environment variables. Unsupported inputs
+retain the original ComfyUI route:
 
 ```bash
 OMNIXPU_ENABLE=0            # Disable every custom-node component
@@ -158,20 +161,62 @@ OMNIXPU_SPARSE_ATTENTION=0  # Disable XPU eligibility for Model Sparse Attention
 OMNIXPU_NORM=0              # Disable the norm adapter
 OMNIXPU_FP8_GEMM=0          # Disable the temporary FP8 model/factory adapter
 OMNIXPU_QUANTIZED_MATMUL=0  # Disable native INT8 model-format eligibility
+OMNIXPU_H3_TE_INT8_CR=0     # Keep upstream full-precision H3 text projections
 OMNIXPU_INT8_FFN=0          # Disable fused Lumina/Z-Image INT8 FFN wiring
 OMNIXPU_DYNAMIC_VRAM_BOUNDARY_TRIM=0  # Disable Windows XPU model-boundary trim
+OMNIXPU_XPU_RAM_STAGING=0   # Disable DynamicVRAM host RAM weight staging on discrete XPU
 OMNIXPU_LORA_MEMORY=0       # Disable cached whole-LoRA budgets and staging logs
 OMNIXPU_QWEN_IMAGE21_CACHE=0 # Disable Qwen Image 2.1 cache compatibility adapter
 OMNIXPU_SEEDVR_ADA_RESHAPE=0  # Disable the guarded SeedVR2 Ada reshape patch
-OMNIXPU_SEEDVR_CAPACITY=0     # Disable bounded SeedVR2 activation scheduling
-OMNIXPU_SEEDVR_CAT_PAD=0      # Disable validated BMG causal-prefix cat-pad routing
+OMNIXPU_SEEDVR_CAPACITY=0     # Disable bounded SeedVR2 window-attention scheduling
 OMNIXPU_LARGE_VIDEO_PREPROCESS=0  # Disable bounded large-video CPU preprocessing
 ```
+
+The MiniMax H3 INT8 ConvRot text projection adapter is disabled by default
+when the custom node is installed independently. Set `OMNIXPU_H3_TE_INT8_CR=1`
+before startup to enable it. The Omni ComfyUI image explicitly sets
+`ENV OMNIXPU_H3_TE_INT8_CR=1` in `omni/docker/Dockerfile`, so the bundled image
+enables this policy. Use `docker run -e OMNIXPU_H3_TE_INT8_CR=0 ...` to override
+the image setting and keep upstream full-precision projections.
+It uses ComfyUI's `custom_operations` interface and the public Kitchen INT8
+Linear API. Only eligible INT8 ConvRot projections use BF16 activation
+conversion and dynamic INT8 quantization, returning FP32 output. The FP32
+residual, normalization, RoPE and attention boundaries are retained. This is
+a quantization policy and can change conditioning and image composition.
+Set `OMNIXPU_H3_TE_INT8_CR=0` before startup to keep upstream full-precision
+matrix multiplication. Explicit per-file full-precision requests, disabled
+formats/backends, weight/bias patches and caller-supplied custom operations
+retain their existing behavior. No Device ID or fixed projection dimensions
+are required. Other text encoder classes retain upstream's policy.
+ComfyUI's `comfy_force_forward` flag keeps these projections on their module
+path, including hooks and FP32 input activations; combined projection shortcuts
+do not bypass the conversion. Alternate PH3 text backbones are unchanged.
+
+The Qwen3.5 GDN prefill precision fix is enabled by default. Disable it with:
+
+```bash
+OMNIXPU_QWEN35_GDN_PREFILL_FP32_FIX=0
+```
+
+It keeps Q/K L2 normalization intermediates in FP32 on XPU for BF16/FP16
+inputs, using PyTorch's FP32 norm output and division. The upstream chunk
+algorithm, epsilon and final output dtype are retained. This fix is controlled
+independently of `OMNIXPU_NORM` and remains subject to `OMNIXPU_ENABLE`.
+Set its variable to `0` to retain upstream precision.
+It applies at the shared text-encoder call site independently of Mono Decode;
+global functional normalization and non-XPU calls keep their existing behavior.
 
 On Windows XPU, the boundary trim turns an unmet DynamicVRAM minimum-memory
 budget into an explicit partial VBAR reclaim before model loading. It preserves
 loaded models and is enabled by default; the environment variable above is the
 A/B-test escape hatch.
+
+ComfyUI stages DynamicVRAM weights in host RAM only on NVIDIA and AMD. On a
+discrete XPU the RAM staging adapter applies ComfyUI's own staging budget and
+answers its CUDA host-registration calls with success, so faulted weights are
+copied from RAM instead of being read from the model file again
+(intel/llm-scaler#761). Staged buffers stay pageable; `--disable-pinned-memory`
+and integrated XPUs keep the upstream behavior.
 
 Validated sub-routes can be disabled independently:
 
@@ -254,6 +299,27 @@ Normal caching resumes with empty slots after that path, including exceptions.
 Non-XPU calls retain upstream behavior. Missing or incompatible Qwen Image 2.1
 interfaces leave the adapter unapplied and are reported in OmniXPU Status.
 This adapter does not add the model, its weights, or a ComfyUI version upgrade.
+
+## Qwen Image 2.1 shared INT8 preparation
+
+Set `OMNIXPU_QWEN_IMAGE21_QKV=1` before startup to share ConvRot and rowwise
+INT8 quantization across Q, K and V within one attention call. This adapter is
+disabled by default and is also disabled by `OMNIXPU_ENABLE=0`.
+
+The route requires native ConvRot, rowwise INT8 quantization and prequantized
+GEMM APIs, contiguous BF16 `[B, N, K]` input, and three bias-free tensorwise
+INT8 projections whose input dimensions match `K`, with a common ConvRot group
+read from their weight parameters. The group must be a power of four of at least
+four and divide positive `K`; projection output widths can differ.
+Each projection retains its own ComfyUI cast/offload context. Kitchen backend
+overrides, disabled backends, priorities and constraints are respected; shared
+preparation is created lazily only for projections selecting the native XPU
+implementation. Other selected implementations receive the original activation.
+Prepared activations are released after that call. Training, compilation,
+instance or class overrides of the default projection methods, hooks, weight
+patches, unsupported input/weight contracts,
+and unavailable native APIs retain the original projection calls. An incompatible attention source is
+reported through the existing component status instead of being patched.
 
 ## Native compiled inference
 

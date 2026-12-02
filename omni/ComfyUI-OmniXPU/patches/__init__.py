@@ -44,6 +44,13 @@ COMPONENTS = (
         "adapters/sparse_attention.py",
     ),
     Component(
+        "h3_te_int8_cr_adapter",
+        "h3_te_int8_cr",
+        "adapter",
+        "ComfyUI-OmniXPU",
+        "adapters/h3_text_encoder.py",
+    ),
+    Component(
         "attention_adapter",
         "attention",
         "adapter",
@@ -63,6 +70,13 @@ COMPONENTS = (
         "adapter",
         "ComfyUI-OmniXPU",
         "adapters/norm.py",
+    ),
+    Component(
+        "qwen35_gdn_precision",
+        "qwen35_gdn_prefill_fp32_fix",
+        "compatibility_patch",
+        "ComfyUI-OmniXPU",
+        "adapters/qwen35_gdn.py",
     ),
     Component(
         "h3_rms_modulation_adapter",
@@ -93,11 +107,32 @@ COMPONENTS = (
         "adapters/dynamic_vram.py",
     ),
     Component(
+        "xpu_ram_staging_adapter",
+        "xpu_ram_staging",
+        "adapter",
+        "ComfyUI-OmniXPU",
+        "adapters/xpu_ram_staging.py",
+    ),
+    Component(
         "lora_memory_adapter",
         "lora_memory",
         "adapter",
         "ComfyUI-OmniXPU",
         "adapters/lora_memory.py",
+    ),
+    Component(
+        "writable_weight_adapter",
+        "writable_weights",
+        "adapter",
+        "ComfyUI-OmniXPU",
+        "adapters/writable_weights.py",
+    ),
+    Component(
+        "qwen_image21_qkv_adapter",
+        "qwen_image21_qkv",
+        "adapter",
+        "ComfyUI-OmniXPU",
+        "adapters/qwen_image21_qkv.py",
     ),
     Component(
         "qwen_image21_cache_adapter",
@@ -119,13 +154,6 @@ COMPONENTS = (
         "adapter",
         "ComfyUI-OmniXPU",
         "adapters/seedvr_capacity.py",
-    ),
-    Component(
-        "seedvr_cat_pad_adapter",
-        "seedvr_cat_pad",
-        "adapter",
-        "ComfyUI-OmniXPU",
-        "adapters/seedvr_cat_pad.py",
     ),
     Component(
         "large_video_preprocess_adapter",

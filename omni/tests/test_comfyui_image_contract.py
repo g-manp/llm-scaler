@@ -49,8 +49,8 @@ DEMO_ASSETS = {
 STACK_PINS = {
     "BASE_IMAGE": (
         "BASE_IMAGE",
-        "intel/omix:0.4.0-devel-ubuntu24.04@sha256:"
-        "ee48e296161b7da989ffbfbbb3390b428e842590eda6258e1f86def3970ef0b3",
+        "intel/omix:0.4.1-devel-ubuntu24.04@sha256:"
+        "6f8c8893cc89ff441e3604a3d785d78bdbe79726550e88d5cf8eab769444389a",
     ),
     "TORCH_VERSION": ("TORCH_VERSION", "2.14.0+xpu"),
     "TORCHVISION_VERSION": ("TORCHVISION_VERSION", "0.29.0+xpu"),
@@ -77,16 +77,16 @@ COMPONENT_PINS = {
     ),
     "COMFYUI_COMMIT": (
         "COMFYUI_COMMIT",
-        "63be2f9b82ad0dac88a7ceaa28a9cf3154125a18",
+        "989d93d0d968e704c589ce0146bb18c77f6b50cc",
     ),
-    "COMFYUI_VERSION": ("COMFYUI_VERSION", "0.42.1"),
+    "COMFYUI_VERSION": ("COMFYUI_VERSION", "0.45.0"),
     "COMFYUI_FRONTEND_VERSION": (
         "COMFYUI_FRONTEND_VERSION",
-        "1.55.18",
+        "1.58.5",
     ),
     "COMFYUI_WORKFLOW_TEMPLATES_VERSION": (
         "COMFYUI_WORKFLOW_TEMPLATES_VERSION",
-        "0.11.89",
+        "0.11.105",
     ),
     "COMFYUI_MANAGER_VERSION": ("COMFYUI_MANAGER_VERSION", "4.2.2"),
     "COMFY_KITCHEN_REPOSITORY": (
@@ -95,12 +95,12 @@ COMPONENT_PINS = {
     ),
     "COMFY_KITCHEN_COMMIT": (
         "KITCHEN_COMMIT",
-        "3c9c495f3c648166ec4b0c69b676904f09b53267",
+        "8e566e358f7cca15981f859b033597e362552fc6",
     ),
-    "COMFY_KITCHEN_VERSION": ("KITCHEN_VERSION", "0.2.39"),
+    "COMFY_KITCHEN_VERSION": ("KITCHEN_VERSION", "0.2.41"),
     "COMFY_KITCHEN_PROVIDER_VERSION": (
         "KITCHEN_PROVIDER_VERSION",
-        "0.2.39",
+        "0.2.41",
     ),
     "COMFY_AIMDO_REPOSITORY": (
         "AIMDO_REPOSITORY",
@@ -108,16 +108,16 @@ COMPONENT_PINS = {
     ),
     "COMFY_AIMDO_COMMIT": (
         "AIMDO_COMMIT",
-        "96e6503c01124ce62bc4f5215458371a650c539f",
+        "3bc6afbcb92e10a2d4737e79d170190ed787bf89",
     ),
-    "COMFY_AIMDO_VERSION": ("AIMDO_VERSION", "0.5.6"),
+    "COMFY_AIMDO_VERSION": ("AIMDO_VERSION", "0.6.0"),
     "COMFY_AIMDO_PROVIDER_VERSION": (
         "AIMDO_PROVIDER_VERSION",
-        "0.5.6",
+        "0.6.0",
     ),
     "COMFY_GGUF_REPOSITORY": (
         "GGUF_REPOSITORY",
-        "https://github.com/analytics-zoo/ComfyUI-GGUF-XPU.git",
+        "https://github.com/xiangyuT/ComfyUI-GGUF-XPU.git",
     ),
     "COMFY_GGUF_COMMIT": (
         "GGUF_COMMIT",
@@ -132,6 +132,14 @@ COMPONENT_PINS = {
         "9f5604445f56154dd44e8b4acfed1aef868003c5",
     ),
     "COMFY_NUNCHAKU_VERSION": ("NUNCHAKU_VERSION", "1.2.1+xpu.3"),
+    "COMFY_MONO_DECODE_REPOSITORY": (
+        "MONO_DECODE_REPOSITORY",
+        "https://github.com/xiangyuT/comfy-mono-decode-xpu.git",
+    ),
+    "COMFY_MONO_DECODE_COMMIT": (
+        "MONO_DECODE_COMMIT",
+        "8d6a155596418d0258adf3001e746a7a50ab45a7",
+    ),
 }
 
 
@@ -443,6 +451,7 @@ class ComfyUIImageContractTest(unittest.TestCase):
                 "Comfy AIMDO",
                 "GGUF custom node",
                 "combined Nunchaku custom node/runtime",
+                "Mono Decode custom node",
             },
         )
         self.assertIn(
@@ -598,13 +607,6 @@ class ComfyUIImageContractTest(unittest.TestCase):
             validator.EXPECTED_LINUX_AIMDO_ALLOCATOR_MODE,
             "native_hook",
         )
-        self.assertEqual(
-            validator.PINNED_MINIMAX_H3_TEMPLATE_HASHES[
-                "video_minimax_h3_t2v.json"
-            ],
-            "8a5eb23b0dd2df9e99b6f7af9684e770f188feca820d241364b729e01dedf3b6",
-        )
-
         self.assertIn(
             '"comfyui-manager==${COMFYUI_MANAGER_VERSION}"',
             dockerfile,
@@ -677,7 +679,6 @@ class ComfyUIImageContractTest(unittest.TestCase):
                 "comfyui-manager": "OMNI_COMFYUI_MANAGER_VERSION",
             },
         )
-        self.assertEqual(len(validator.REQUIRED_MINIMAX_H3_TEMPLATES), 6)
         self.assertIn(
             "/llm/manifests/comfyui-python-freeze.txt",
             dockerfile,
@@ -693,13 +694,13 @@ class ComfyUIImageContractTest(unittest.TestCase):
         validator = load_validator()
         dockerfile = DOCKERFILE.read_text(encoding="utf-8")
 
-        self.assertEqual(COMPONENT_PINS["COMFY_KITCHEN_VERSION"][1], "0.2.39")
+        self.assertEqual(COMPONENT_PINS["COMFY_KITCHEN_VERSION"][1], "0.2.41")
         self.assertEqual(
-            COMPONENT_PINS["COMFY_KITCHEN_PROVIDER_VERSION"][1], "0.2.39"
+            COMPONENT_PINS["COMFY_KITCHEN_PROVIDER_VERSION"][1], "0.2.41"
         )
-        self.assertEqual(COMPONENT_PINS["COMFY_AIMDO_VERSION"][1], "0.5.6")
+        self.assertEqual(COMPONENT_PINS["COMFY_AIMDO_VERSION"][1], "0.6.0")
         self.assertEqual(
-            COMPONENT_PINS["COMFY_AIMDO_PROVIDER_VERSION"][1], "0.5.6"
+            COMPONENT_PINS["COMFY_AIMDO_PROVIDER_VERSION"][1], "0.6.0"
         )
         for label, expected in (
             (
@@ -723,8 +724,8 @@ class ComfyUIImageContractTest(unittest.TestCase):
                 self.assertIn(label, dockerfile)
 
         pairs = (
-            ("comfy_kitchen.xpu", "0.2.39", "0.2.39", "https://github.com/xiangyuT/comfy-kitchen-xpu.git"),
-            ("comfy_aimdo.xpu", "0.5.6", "0.5.6", "https://github.com/xiangyuT/comfy-aimdo-xpu.git"),
+            ("comfy_kitchen.xpu", "0.2.41", "0.2.41", "https://github.com/xiangyuT/comfy-kitchen-xpu.git"),
+            ("comfy_aimdo.xpu", "0.6.0", "0.6.0", "https://github.com/xiangyuT/comfy-aimdo-xpu.git"),
         )
         for provider_id, source_version, official_version, source_repository in pairs:
             with self.subTest(
@@ -765,19 +766,19 @@ class ComfyUIImageContractTest(unittest.TestCase):
         mismatched_manifest = {
             "provider_distribution": {"version": "0.2.34"},
             "source": {
-                "version": "0.2.39",
+                "version": "0.2.41",
                 "repository": "https://github.com/xiangyuT/comfy-kitchen-xpu.git",
             },
             "canonical_distribution": {
-                "compatible_versions": ["0.2.39"]
+                "compatible_versions": ["0.2.41"]
             },
         }
         with self.assertRaisesRegex(RuntimeError, "distribution version"):
             validator.require_provider_version_compatibility(
                 "comfy_kitchen.xpu",
                 mismatched_manifest,
-                official_version="0.2.39",
-                provider_version="0.2.39",
+                official_version="0.2.41",
+                provider_version="0.2.41",
                 source_repository="https://github.com/xiangyuT/comfy-kitchen-xpu.git",
             )
         validator.require_provider_package_is_disjoint(

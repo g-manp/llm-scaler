@@ -8,7 +8,7 @@
 # and the disabled media/3D node bundle. Raylight's xDiT-based multi-XPU
 # ComfyUI integration is not part of this image; this image targets one XPU.
 
-ARG BASE_IMAGE=intel/omix:0.4.0-devel-ubuntu24.04@sha256:ee48e296161b7da989ffbfbbb3390b428e842590eda6258e1f86def3970ef0b3
+ARG BASE_IMAGE=intel/omix:0.4.1-devel-ubuntu24.04@sha256:6f8c8893cc89ff441e3604a3d785d78bdbe79726550e88d5cf8eab769444389a
 ARG PYTHON_VERSION=3.12
 ARG TORCH_VERSION=2.14.0+xpu
 ARG TORCHVISION_VERSION=0.29.0+xpu
@@ -24,24 +24,26 @@ ARG IMAGE_TAG
 ARG SYCL_TLA_REPOSITORY=https://github.com/intel/sycl-tla.git
 ARG SYCL_TLA_COMMIT=2fc09973bfdf15755090fcb0e3b6ad236408a992
 ARG COMFYUI_REPOSITORY=https://github.com/Comfy-Org/ComfyUI.git
-ARG COMFYUI_COMMIT=63be2f9b82ad0dac88a7ceaa28a9cf3154125a18
-ARG COMFYUI_VERSION=0.42.1
-ARG COMFYUI_FRONTEND_VERSION=1.55.18
-ARG COMFYUI_WORKFLOW_TEMPLATES_VERSION=0.11.89
+ARG COMFYUI_COMMIT=989d93d0d968e704c589ce0146bb18c77f6b50cc
+ARG COMFYUI_VERSION=0.45.0
+ARG COMFYUI_FRONTEND_VERSION=1.58.5
+ARG COMFYUI_WORKFLOW_TEMPLATES_VERSION=0.11.105
 ARG COMFYUI_MANAGER_VERSION=4.2.2
 ARG COMFY_KITCHEN_REPOSITORY=https://github.com/xiangyuT/comfy-kitchen-xpu.git
-ARG COMFY_KITCHEN_COMMIT=3c9c495f3c648166ec4b0c69b676904f09b53267
-ARG COMFY_KITCHEN_VERSION=0.2.39
-ARG COMFY_KITCHEN_PROVIDER_VERSION=0.2.39
+ARG COMFY_KITCHEN_COMMIT=8e566e358f7cca15981f859b033597e362552fc6
+ARG COMFY_KITCHEN_VERSION=0.2.41
+ARG COMFY_KITCHEN_PROVIDER_VERSION=0.2.41
 ARG COMFY_AIMDO_REPOSITORY=https://github.com/xiangyuT/comfy-aimdo-xpu.git
-ARG COMFY_AIMDO_COMMIT=96e6503c01124ce62bc4f5215458371a650c539f
-ARG COMFY_AIMDO_VERSION=0.5.6
-ARG COMFY_AIMDO_PROVIDER_VERSION=0.5.6
-ARG COMFY_GGUF_REPOSITORY=https://github.com/analytics-zoo/ComfyUI-GGUF-XPU.git
+ARG COMFY_AIMDO_COMMIT=3bc6afbcb92e10a2d4737e79d170190ed787bf89
+ARG COMFY_AIMDO_VERSION=0.6.0
+ARG COMFY_AIMDO_PROVIDER_VERSION=0.6.0
+ARG COMFY_GGUF_REPOSITORY=https://github.com/xiangyuT/ComfyUI-GGUF-XPU.git
 ARG COMFY_GGUF_COMMIT=39671fe73117ba97de7011e7e06e32599dcda06d
 ARG COMFY_NUNCHAKU_REPOSITORY=https://github.com/xiangyuT/ComfyUI-nunchaku-XPU.git
 ARG COMFY_NUNCHAKU_COMMIT=9f5604445f56154dd44e8b4acfed1aef868003c5
 ARG COMFY_NUNCHAKU_VERSION=1.2.1+xpu.3
+ARG COMFY_MONO_DECODE_REPOSITORY=https://github.com/xiangyuT/comfy-mono-decode-xpu.git
+ARG COMFY_MONO_DECODE_COMMIT=8d6a155596418d0258adf3001e746a7a50ab45a7
 ARG LLM_SCALER_SOURCE_REVISION=unknown
 ARG LLM_SCALER_SOURCE_DIRTY=unknown
 
@@ -388,6 +390,33 @@ RUN cd /llm && \
         --torch-version "${TORCH_VERSION}" \
         --xpu-target "${XPU_TARGET}"
 
+# ======== Mono Decode custom-node branch ========
+FROM python-base AS mono-decode
+
+ARG COMFY_MONO_DECODE_REPOSITORY
+ARG COMFY_MONO_DECODE_COMMIT
+
+RUN cd /llm && \
+    git clone --filter=blob:none --no-checkout \
+        "${COMFY_MONO_DECODE_REPOSITORY}" comfy-mono-decode-xpu && \
+    git -C comfy-mono-decode-xpu fetch --depth 1 origin \
+        "${COMFY_MONO_DECODE_COMMIT}" && \
+    git -C comfy-mono-decode-xpu checkout --detach FETCH_HEAD
+
+ARG XPU_TARGET
+
+# install.py intentionally skips compilation without an XPU. Build directly
+# so a device-less image build produces the extension or fails visibly.
+# Preserve the project's single-invocation compile/device-link contract.
+RUN set -eo pipefail && \
+    source /opt/intel/oneapi/setvars.sh --force && \
+    cd /llm/comfy-mono-decode-xpu && \
+    MONO_DECODE_XPU_XPU_DEVICE="${XPU_TARGET}" PYTHON=python bash build_icpx.sh
+
+# Use the base stage's Torch runtime paths, outside setvars.sh's shell.
+RUN cd /llm/comfy-mono-decode-xpu && \
+    python -c "import torch; from comfy_mono_decode_xpu import _C"
+
 # ======== Omni kernel wheel branch ========
 FROM sycl-tla AS kernel-wheel
 
@@ -440,6 +469,7 @@ COPY --from=kernel-wheel /llm/omni_xpu_kernel /llm/omni_xpu_kernel
 COPY --from=kitchen-wheel /wheels/kitchen-provider/ /wheels/providers/
 COPY --from=aimdo-wheel /wheels/aimdo-provider/ /wheels/providers/
 COPY --from=kernel-wheel /wheels/ /wheels/
+COPY --from=mono-decode /llm/comfy-mono-decode-xpu /llm/ComfyUI/custom_nodes/comfy-mono-decode-xpu
 
 # All third-party requirements, including official Kitchen and AIMDO, are
 # already installed. Install the kernel and the two privately named XPU runtime
@@ -522,6 +552,8 @@ ARG COMFY_AIMDO_PROVIDER_VERSION
 ARG COMFY_GGUF_COMMIT
 ARG COMFY_NUNCHAKU_COMMIT
 ARG COMFY_NUNCHAKU_VERSION
+ARG COMFY_MONO_DECODE_REPOSITORY
+ARG COMFY_MONO_DECODE_COMMIT
 ARG LLM_SCALER_SOURCE_REVISION
 ARG LLM_SCALER_SOURCE_DIRTY
 
@@ -558,9 +590,12 @@ LABEL org.opencontainers.image.version="${IMAGE_TAG}" \
       com.intel.omni.comfy-aimdo-xpu-runtime.revision="${COMFY_AIMDO_COMMIT}" \
       com.intel.omni.comfy-gguf.revision="${COMFY_GGUF_COMMIT}" \
       com.intel.omni.comfy-nunchaku.version="${COMFY_NUNCHAKU_VERSION}" \
-      com.intel.omni.comfy-nunchaku.revision="${COMFY_NUNCHAKU_COMMIT}"
+      com.intel.omni.comfy-nunchaku.revision="${COMFY_NUNCHAKU_COMMIT}" \
+      com.intel.omni.comfy-mono-decode.repository="${COMFY_MONO_DECODE_REPOSITORY}" \
+      com.intel.omni.comfy-mono-decode.revision="${COMFY_MONO_DECODE_COMMIT}"
 
 ENV OMNIXPU_INTERPOLATE_FIX=0 \
+    OMNIXPU_H3_TE_INT8_CR=1 \
     UR_INCLUDE_DIR="/opt/venv/include/unified-runtime" \
     PIP_CONSTRAINT="/llm/manifests/omni-runtime-constraints.txt" \
     OMNI_IMAGE_VERSION="${IMAGE_TAG}" \
@@ -591,7 +626,11 @@ ENV OMNIXPU_INTERPOLATE_FIX=0 \
     OMNI_COMFY_AIMDO_PROVIDER_REVISION="${COMFY_AIMDO_COMMIT}" \
     OMNI_COMFY_GGUF_REVISION="${COMFY_GGUF_COMMIT}" \
     OMNI_COMFY_NUNCHAKU_VERSION="${COMFY_NUNCHAKU_VERSION}" \
-    OMNI_COMFY_NUNCHAKU_REVISION="${COMFY_NUNCHAKU_COMMIT}"
+    OMNI_COMFY_NUNCHAKU_REVISION="${COMFY_NUNCHAKU_COMMIT}" \
+    OMNI_COMFY_MONO_DECODE_REPOSITORY="${COMFY_MONO_DECODE_REPOSITORY}" \
+    OMNI_COMFY_MONO_DECODE_REVISION="${COMFY_MONO_DECODE_COMMIT}" \
+    MONO_DECODE_XPU=1 \
+    MONO_DECODE_XPU_DRAFT_INT4=1
 
 # Retain OMIX's oneAPI environment initialization, then restore the venv's
 # Torch-matched 2026.0 SYCL/UR runtime ahead of the OMIX 2026.1 build

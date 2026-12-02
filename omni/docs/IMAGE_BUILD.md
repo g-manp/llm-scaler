@@ -16,10 +16,10 @@ The current image supports Intel Arc B-series/Battlemage GPUs. `build.sh`
 assigns the `-comfyui-bmg` suffix to local builds because their native binaries
 are AOT-compiled for BMG. Published BMG releases use
 `intel/llm-scaler-omni:<version>` without a flavor or target suffix.
-[`0.2.0-b2`](https://hub.docker.com/layers/intel/llm-scaler-omni/0.2.0-b2/images/sha256-cc127efc23f8d6033d00e9d759468241ef478562ba63a56bb1dd8e83bbab46e3)
-is published. The current development version, `0.2.0-b3`, is available only
+[`0.2.0-b3`](https://hub.docker.com/layers/intel/llm-scaler-omni/0.2.0-b3/images/sha256-084744e5f69218e4fb2c8106429a951ca63e44f2f8d8677b28a1ba181c8e7b6d)
+is published. The current development version, `0.2.0-b4`, is available only
 as a source build. The command above produces
-`llm-scaler-omni:0.2.0-b3-comfyui-bmg`.
+`llm-scaler-omni:0.2.0-b4-comfyui-bmg`.
 
 The supported environment overrides are:
 
@@ -27,7 +27,7 @@ The supported environment overrides are:
 |---|---|---|
 | `XPU_TARGET` | Native GPU build target | `bmg` |
 | `OMNI_IMAGE_REPOSITORY` | Local image repository | `intel/llm-scaler-omni` |
-| `OMNI_BASE_IMAGE` | OMIX development base | `intel/omix:0.4.0-devel-ubuntu24.04` at the digest pinned in `build.sh` |
+| `OMNI_BASE_IMAGE` | OMIX development base | `intel/omix:0.4.1-devel-ubuntu24.04` at the digest pinned in `build.sh` |
 | `OMNI_TORCH_VERSION` | PyTorch XPU wheel | `2.14.0+xpu` |
 | `OMNI_TORCHVISION_VERSION` | torchvision XPU wheel | `0.29.0+xpu` |
 | `OMNI_TORCHAUDIO_VERSION` | ComfyUI audio compatibility wheel | `2.11.0+xpu` |
@@ -56,24 +56,29 @@ The supported environment overrides are:
 | `COMFY_NUNCHAKU_REPOSITORY` | Combined Nunchaku custom-node/runtime repository | pinned in `build.sh` |
 | `COMFY_NUNCHAKU_COMMIT` | Combined Nunchaku source revision | pinned in `build.sh` |
 | `COMFY_NUNCHAKU_VERSION` | Expected combined distribution version | pinned in `build.sh` |
+| `COMFY_MONO_DECODE_REPOSITORY` | Mono Decode XPU custom-node source repository | pinned in `build.sh` |
+| `COMFY_MONO_DECODE_COMMIT` | Mono Decode XPU source revision | pinned in `build.sh` |
 
 ComfyUI repository, commit, and version must be updated together. Kitchen and
 AIMDO official dependency versions are separate from the versions of their
 pinned provider source wheels. The provider manifests declare which official
 versions each source wheel accepts, and image validation checks both identities.
-For the ComfyUI 0.42.1 candidate, official Kitchen 0.2.39 uses the matching
-0.2.39 provider source at `xiangyuT/comfy-kitchen-xpu`
-(`3c9c495f3c648166ec4b0c69b676904f09b53267`). This provider includes the native XPU LLM
+
+For the default ComfyUI 0.45.0 source build, official Kitchen 0.2.41 uses the matching
+0.2.41 provider source at `xiangyuT/comfy-kitchen-xpu`
+(`8e566e358f7cca15981f859b033597e362552fc6`). This provider includes packed W4A8
+decode for one to eight rows, with explicit errors for incompatible decode
+contracts or a missing native companion, alongside the native XPU LLM
 decode/cache and deferred-state adapters paired with the Omni kernels in this
-checkout. Official AIMDO 0.5.6 uses
-the matching 0.5.6 provider source at `xiangyuT/comfy-aimdo-xpu`
-(`96e6503c01124ce62bc4f5215458371a650c539f`). Both provider manifests
-accept their matching official 0.2.39 and 0.5.6 versions. AIMDO provider metadata
+checkout. Official AIMDO 0.6.0 uses
+the matching 0.6.0 provider source at `xiangyuT/comfy-aimdo-xpu`
+(`3bc6afbcb92e10a2d4737e79d170190ed787bf89`). Both provider manifests
+accept their matching official 0.2.41 and 0.6.0 versions. AIMDO provider metadata
 comes from its source wheel; its builder has no manual release allowlist or
 version-to-upstream-commit table. This image selects the version combination and
 validates it at integration time. The ComfyUI release
-requirements also pin embedded docs to 0.5.14; frontend and workflow templates
-are selected as 1.55.18 and 0.11.89 by the build inputs.
+requirements also pin embedded docs to 0.5.16; frontend and workflow templates
+are selected as 1.58.5 and 0.11.105 by the build inputs.
 GGUF repository and commit must be updated together.
 The private sidecar build requires the Torch release supported by llm-scaler
 (currently `2.14.0+xpu`) and an explicitly selected AIMDO revision that contains
@@ -97,6 +102,24 @@ distribution version; the current source revision is
 ComfyUI's built-in node and the Kitchen XPU provider; it has no separate
 custom-node source pin. The kernel source is copied from `omni/omni_xpu_kernel`
 in the current llm-scaler checkout.
+
+The ComfyUI runtime image explicitly enables H3 INT8 ConvRot text projections
+with `OMNIXPU_H3_TE_INT8_CR=1`. The custom node itself defaults to disabled.
+Override the image setting with `docker run -e OMNIXPU_H3_TE_INT8_CR=0 ...`
+to use upstream full-precision H3 projections. See the
+[adapter documentation](../ComfyUI-OmniXPU/README.md#components-and-switches)
+for the precision policy and shared H3 scope.
+
+Mono Decode XPU is pinned to
+[`8d6a155596418d0258adf3001e746a7a50ab45a7`](https://github.com/xiangyuT/comfy-mono-decode-xpu/commit/8d6a155596418d0258adf3001e746a7a50ab45a7).
+Its separate `mono-decode` stage builds the native extension for `XPU_TARGET`
+with the project's `build_icpx.sh` single compiler invocation. It does not use
+`install.py`, which skips compilation when a build sandbox has no XPU. A build
+or native import failure stops image construction. The final image retains the
+pinned checkout and compiled extension under
+`/llm/ComfyUI/custom_nodes/comfy-mono-decode-xpu` for normal ComfyUI discovery.
+The final image sets `MONO_DECODE_XPU_DRAFT_INT4=1`; see the
+[prompt-enhancement controls](COMFYUI.md#prompt-enhancement-decode) for runtime overrides.
 
 Each provider revision must be reachable from its pinned remote. The build
 fetches and checks out those exact full commits before constructing the private
@@ -161,7 +184,7 @@ downgrade the rest of the Torch/oneAPI stack. The build records source,
 patch, and installed-library identities in
 `/llm/manifests/onednn-runtime.env`.
 
-OMIX 0.4 supplies the newer build toolchain, while Torch 2.14 pins its
+OMIX 0.4.1 supplies the build toolchain, while Torch 2.14 pins its
 packaged SYCL and Unified Runtime libraries to 2026.1. The final image keeps
 OMIX initialization for compiler and tool discovery, then restores
 `/opt/venv/lib` and the discovered Torch library directory to the front of
@@ -181,12 +204,13 @@ The focused Dockerfile separates the frequently changed native projects:
 | `kernel-wheel` | Target-specific `omni_xpu_kernel` wheel |
 | `kitchen-wheel` | Pinned Kitchen XPU source wheel and co-installable provider wheel |
 | `aimdo-wheel` | Pinned AIMDO Level Zero source wheel and co-installable provider wheel |
+| `mono-decode` | Pinned Mono Decode custom node and target-specific native extension |
 | `builder-comfyui` | Wheel installation and local ComfyUI integration |
 | `runtime-comfyui` | Final labels, environment, and runtime metadata |
 
 BuildKit is enabled by `build.sh`. Normal incremental builds should preserve
-the cache. The `kernel-wheel`, `kitchen-wheel`, and `aimdo-wheel` targets are
-diagnostics; image acceptance must use the default final target.
+the cache. The `kernel-wheel`, `kitchen-wheel`, `aimdo-wheel`, and `mono-decode`
+targets are diagnostics; image acceptance must use the default final target.
 
 ## Source and artifact identity
 
@@ -205,6 +229,7 @@ whether `omni/` had uncommitted changes. The final image also records:
 - retained XPU provider wheel SHA256 values;
 - GGUF custom-node commit;
 - combined Nunchaku custom-node/runtime version and commit;
+- Mono Decode custom-node repository and commit;
 - SYCL-TLA commit.
 
 Build from a clean commit before release acceptance. A device-less Docker
@@ -216,7 +241,7 @@ the destination XPU.
 Run the validator inside the final container:
 
 ```bash
-IMAGE=llm-scaler-omni:0.2.0-b3-comfyui-bmg
+IMAGE=llm-scaler-omni:0.2.0-b4-comfyui-bmg
 
 sudo docker run --rm \
     --device=/dev/dri \
@@ -227,8 +252,9 @@ sudo docker run --rm \
 The acceptance check requires a real XPU and clean source metadata. The
 `--allow-no-xpu` and `--allow-dirty-source` switches are intended only for
 explicit diagnostics and do not replace device-backed acceptance. The same
-validator also requires exact Kitchen, AIMDO, GGUF, and combined Nunchaku
-provider source revisions; both official distributions; both disjoint provider
+validator also requires exact Kitchen, AIMDO, GGUF, combined Nunchaku and
+Mono Decode source revisions; an importable Mono Decode native extension from
+its packaged checkout; both official distributions; both disjoint provider
 distributions; conditional routing; the installed AIMDO XPU backend and Linux
 allocator takeover after a verified unwind of official AIMDO's reversible
 pre-device state; the

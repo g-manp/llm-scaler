@@ -8,11 +8,11 @@ bundled in the image.
 Mount an existing ComfyUI model directory and start ComfyUI directly. This is
 the recommended default when the workflow fits in XPU memory. The following
 uses the local image produced by the source-build command in
-[`../README.md`](../README.md). The source version is `0.2.0-b3`; the published
-image is [`intel/llm-scaler-omni:0.2.0-b2`](https://hub.docker.com/layers/intel/llm-scaler-omni/0.2.0-b2/images/sha256-cc127efc23f8d6033d00e9d759468241ef478562ba63a56bb1dd8e83bbab46e3).
+[`../README.md`](../README.md). The source version is `0.2.0-b4`; the published
+image is [`intel/llm-scaler-omni:0.2.0-b3`](https://hub.docker.com/layers/intel/llm-scaler-omni/0.2.0-b3/images/sha256-084744e5f69218e4fb2c8106429a951ca63e44f2f8d8677b28a1ba181c8e7b6d).
 
 ```bash
-IMAGE=llm-scaler-omni:0.2.0-b3-comfyui-bmg
+IMAGE=llm-scaler-omni:0.2.0-b4-comfyui-bmg
 CONTAINER_NAME=comfyui
 
 sudo docker run -itd \
@@ -110,12 +110,37 @@ The focused image installs pinned revisions of:
 - CacheDiT;
 - ComfyUI-GGUF-XPU;
 - ComfyUI-nunchaku-XPU;
+- Mono Decode XPU;
 - ControlNet auxiliary nodes;
 - ComfyUI-OmniXPU.
 
 The Dockerfile is the source of truth for exact revisions. Installing or
 updating nodes through ComfyUI Manager changes the running container and is
 not part of the reproducible image build.
+
+## Prompt-enhancement decode
+
+The image includes
+[Mono Decode XPU](https://github.com/xiangyuT/comfy-mono-decode-xpu) as a standard
+custom node with a prebuilt native extension. It accelerates eligible
+Qwen3.5-9B W4A8 prompt-enhancement decode calls from `TextGenerate` and
+`TextGenerateV2`, including the supported MTP paths. It adds no graph nodes;
+existing upstream workflows use the hooks when their model and input contracts
+match. Other text encoders retain their existing routes.
+
+The image defaults to `MONO_DECODE_XPU=1` and
+`MONO_DECODE_XPU_DRAFT_INT4=1`. The latter enables the two-stage MTP draft
+lm_head: INT4 vocabulary scoring followed by exact INT8 scoring of the selected
+candidates. Its per-generation INT4 weight copy is created when the model and
+available memory permit. Set `MONO_DECODE_XPU_DRAFT_INT4=0` in the container
+environment to use the INT8 draft head; the standalone custom node defaults
+this option to `0`.
+
+Set `MONO_DECODE_XPU=0` to disable the recommended stack. Explicit per-piece
+settings override that master switch; the experimental graph path remains off.
+See the node's [environment reference](https://github.com/xiangyuT/comfy-mono-decode-xpu/blob/8d6a155596418d0258adf3001e746a7a50ab45a7/docs/ENV.md)
+for individual controls and counters. ComfyUI's memory mode and transfer policy
+are selected independently through its existing arguments.
 
 ## Sparse attention
 
